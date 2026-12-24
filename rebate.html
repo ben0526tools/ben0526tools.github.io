@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>後扣金額計算器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(79, 70, 229, 0.08), transparent 42%),
+        radial-gradient(circle at 88% 14%, rgba(14, 165, 233, 0.08), transparent 38%),
+        #f8fafc;
+    }
+    .mode-switcher {
+      position: relative;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 14px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+    }
+    .mode-thumb {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: calc(50% - 4px);
+      height: calc(100% - 8px);
+      border-radius: 10px;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(79, 70, 229, 0.12);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .mode-switcher[data-active-mode="order"] .mode-thumb {
+      transform: translateX(100%);
+    }
+    .mode-btn {
+      position: relative;
+      z-index: 1;
+      border-radius: 10px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      transition: color 0.22s ease;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .mode-btn[aria-selected="true"] {
+      background: transparent;
+      color: #4f46e5;
+    }
+    .mode-btn[aria-selected="false"] {
+      color: #64748b;
+      background: transparent;
+    }
+    .mode-btn[aria-selected="false"]:hover {
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800 antialiased">
+  <div class="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8">
+    <header class="mb-6 flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm">%</span>
+          <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">後扣金額計算器</h1>
+        </div>
+        <p id="headerSubtitle" class="mt-1.5 text-sm text-slate-500">
+          貼上銷售明細後自動計算還原折前與後扣金額（四捨五入至整數元），支援一鍵複製回試算表。
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="mode-switcher" data-active-mode="ratio" role="tablist" aria-label="計算模式">
+          <span class="mode-thumb" aria-hidden="true"></span>
+          <button
+            id="modeRatioBtn"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            data-mode="ratio"
+            class="mode-btn"
+          >
+            折扣率後扣
+          </button>
+          <button
+            id="modeOrderBtn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-mode="order"
+            class="mode-btn"
+          >
+            訂單折抵分攤
+          </button>
+        </div>
+        <div id="formulaBadge" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-600">
+          公式：<span class="font-semibold text-slate-900">(還原金額 ÷ r) × (1 - r)</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 訊息提示列 -->
+    <div id="toastBanner" class="mb-5 hidden items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-sm">
+      <span id="toastMessage"></span>
+      <button id="btnCloseToast" type="button" class="rounded-lg px-2 py-0.5 text-xs opacity-70 transition hover:opacity-100">
+        關閉
+      </button>
+    </div>
+
+    <!-- 摘要卡片（模式一） -->
+    <section id="summaryRatioSection" class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">筆數</div>
+        <div id="summaryCount" class="mt-1 text-2xl font-bold text-slate-900">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">銷售數合計</div>
+        <div id="summaryQty" class="mt-1 text-2xl font-bold text-slate-900">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">還原金額合計</div>
+        <div id="summaryNetSales" class="mt-1 text-2xl font-bold text-slate-900">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">後扣金額合計</div>
+        <div id="summaryRebate" class="mt-1 text-2xl font-bold text-indigo-600">0</div>
+      </div>
+    </section>
+
+    <!-- 摘要卡片（模式二） -->
+    <section id="summaryOrderSection" class="mb-6 hidden grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">不重複訂單數</div>
+        <div id="orderUniqueCount" class="mt-1 text-2xl font-bold text-slate-900 tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">單筆折扣金額</div>
+        <div id="orderUnitDiscountDisplay" class="mt-1 text-2xl font-bold text-slate-900 tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">總折扣金額</div>
+        <div id="orderTotalDiscountDisplay" class="mt-1 text-2xl font-bold text-indigo-600 tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">分攤品號數</div>
+        <div id="orderSkuCountDisplay" class="mt-1 text-2xl font-bold text-slate-900 tabular-nums">0</div>
+      </div>
+    </section>
+
+    <!-- 主要工作區 -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <!-- 左側：輸入與折扣設定 -->
+      <section class="space-y-5 lg:col-span-5">
+        <!-- 模式一設定 -->
+        <div id="ratioSettingsCard" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">1. 折扣率設定</h2>
+              <p class="text-xs text-slate-500">例如 95 折輸入 0.95，88 折輸入 0.88。</p>
+            </div>
+            <button
+              id="btnClearInput"
+              type="button"
+              class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              清空資料
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              id="globalRateInput"
+              type="number"
+              step="0.01"
+              min="0.01"
+              max="0.99"
+              value=""
+              placeholder="例如 0.95"
+              class="w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+            />
+            <button type="button" data-rate="0.95" class="preset-rate rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+              95 折
+            </button>
+            <button type="button" data-rate="0.9" class="preset-rate rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+              9 折
+            </button>
+            <button type="button" data-rate="0.88" class="preset-rate rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+              88 折
+            </button>
+          </div>
+
+          <div id="rateFormulaPreview" class="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+            尚未輸入折扣率（例如 0.95）
+          </div>
+        </div>
+
+        <!-- 模式二設定 -->
+        <div id="orderSettingsCard" class="hidden space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">1. 訂單去重與折扣金額</h2>
+              <p class="text-xs text-slate-500">貼上所有訂單編號（自動排除重複），再填單筆折扣金額。</p>
+            </div>
+            <button
+              id="btnClearOrderInput"
+              type="button"
+              class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              清空訂單
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label for="orderDiscountInput" class="mb-1 block text-xs font-semibold text-slate-700">
+                單筆折扣金額（元）
+              </label>
+              <input
+                id="orderDiscountInput"
+                type="number"
+                step="1"
+                min="0"
+                value=""
+                placeholder="例如 100"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <div class="mb-1 block text-xs font-semibold text-slate-700">
+                快速選擇
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-discount="100" class="preset-discount rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">100</button>
+                <button type="button" data-discount="150" class="preset-discount rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">150</button>
+                <button type="button" data-discount="200" class="preset-discount rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">200</button>
+                <button type="button" data-discount="250" class="preset-discount rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">250</button>
+                <button type="button" data-discount="300" class="preset-discount rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">300</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label for="orderIdsInput" class="mb-1 block text-xs font-semibold text-slate-700">
+              訂單編號清單（每行一筆，或以 Tab／逗號分隔）
+            </label>
+            <textarea
+              id="orderIdsInput"
+              rows="6"
+              placeholder="例如：&#10;ORD2026001&#10;ORD2026001&#10;ORD2026002"
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            ></textarea>
+          </div>
+
+          <div id="orderCalcPreview" class="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+            尚未輸入單筆折扣金額或訂單編號
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="mb-2 flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">2. 貼上銷售明細</h2>
+              <p class="text-xs text-slate-500">
+                可直接從 Excel 複製三欄（品號、銷售數、金額）貼上，支援 Tab 或逗號分隔，首列若為標題會自動略過。
+              </p>
+            </div>
+            <button
+              id="btnClearDetailInput"
+              type="button"
+              class="shrink-0 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              清空明細
+            </button>
+          </div>
+
+          <textarea
+            id="rawInput"
+            rows="10"
+            autocomplete="off"
+            placeholder="例如：&#10;121313	1	54545454&#10;121315	2	544545"
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 右側：計算結果 -->
+      <section class="lg:col-span-7">
+        <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">3. 計算結果</h2>
+              <p id="statusHint" class="text-xs text-slate-500">等待貼上資料…</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <label id="preDiscountToggleWrap" class="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                <input id="togglePreDiscount" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                <span>顯示還原折前參考欄</span>
+              </label>
+              <button
+                id="btnCopyTsv"
+                type="button"
+                class="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              >
+                複製結果（TSV）
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+              <thead class="bg-slate-50 text-xs font-semibold text-slate-600">
+                <tr id="tableHeadRow">
+                  <th class="px-4 py-3 text-left">品號</th>
+                  <th class="px-4 py-3 text-left">品名</th>
+                  <th class="px-4 py-3 text-right">銷售數</th>
+                  <th class="px-4 py-3 text-right">還原金額</th>
+                  <th class="px-4 py-3 text-right">後扣金額</th>
+                </tr>
+              </thead>
+              <tbody id="resultTableBody" class="divide-y divide-slate-100 bg-white">
+                <tr>
+                  <td colspan="5" class="px-4 py-10 text-center text-sm text-slate-400">
+                    尚未輸入資料，請在左側貼上銷售明細。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // 保留原有模式一邏輯不變，新增模式二（訂單去重 × 單筆折扣 → 分攤至各品號）
+      const state = {
+        mode: 'ratio', // 'ratio' | 'order'
+        globalRate: null,
+        orderUnitDiscount: null,
+        allocationBasis: 'amount', // 固定依金額占比分攤
+        showPreDiscount: false,
+        rows: [],
+        orderStats: { rawCount: 0, uniqueCount: 0, totalDiscount: 0 },
+        totals: { qty: 0, netSales: 0, rebate: 0, preDiscount: 0, allocated: 0 }
+      };
+
+      const els = {
+        headerSubtitle: document.getElementById('headerSubtitle'),
+        formulaBadge: document.getElementById('formulaBadge'),
+        modeSwitcher: document.querySelector('.mode-switcher'),
+        modeBtns: document.querySelectorAll('.mode-btn'),
+        summaryRatioSection: document.getElementById('summaryRatioSection'),
+        summaryOrderSection: document.getElementById('summaryOrderSection'),
+        ratioSettingsCard: document.getElementById('ratioSettingsCard'),
+        orderSettingsCard: document.getElementById('orderSettingsCard'),
+        preDiscountToggleWrap: document.getElementById('preDiscountToggleWrap'),
+        globalRateInput: document.getElementById('globalRateInput'),
+        rateFormulaPreview: document.getElementById('rateFormulaPreview'),
+        orderDiscountInput: document.getElementById('orderDiscountInput'),
+        orderIdsInput: document.getElementById('orderIdsInput'),
+        orderCalcPreview: document.getElementById('orderCalcPreview'),
+        orderUniqueCount: document.getElementById('orderUniqueCount'),
+        orderUnitDiscountDisplay: document.getElementById('orderUnitDiscountDisplay'),
+        orderTotalDiscountDisplay: document.getElementById('orderTotalDiscountDisplay'),
+        orderSkuCountDisplay: document.getElementById('orderSkuCountDisplay'),
+        rawInput: document.getElementById('rawInput'),
+        togglePreDiscount: document.getElementById('togglePreDiscount'),
+        btnCopyTsv: document.getElementById('btnCopyTsv'),
+        btnClearInput: document.getElementById('btnClearInput'),
+        btnClearDetailInput: document.getElementById('btnClearDetailInput'),
+        btnClearOrderInput: document.getElementById('btnClearOrderInput'),
+        statusHint: document.getElementById('statusHint'),
+        tableHeadRow: document.getElementById('tableHeadRow'),
+        resultTableBody: document.getElementById('resultTableBody'),
+        summaryCount: document.getElementById('summaryCount'),
+        summaryQty: document.getElementById('summaryQty'),
+        summaryNetSales: document.getElementById('summaryNetSales'),
+        summaryRebate: document.getElementById('summaryRebate'),
+        toastBanner: document.getElementById('toastBanner'),
+        toastMessage: document.getElementById('toastMessage'),
+        btnCloseToast: document.getElementById('btnCloseToast')
+      };
+
+      function showToast(message, type) {
+        if (!els.toastBanner || !els.toastMessage) return;
+        els.toastMessage.textContent = message;
+        els.toastBanner.className = 'mb-5 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-sm';
+        if (type === 'error') {
+          els.toastBanner.classList.add('border-rose-200', 'bg-rose-50', 'text-rose-800');
+        } else if (type === 'success') {
+          els.toastBanner.classList.add('border-emerald-200', 'bg-emerald-50', 'text-emerald-800');
+        } else {
+          els.toastBanner.classList.add('border-sky-200', 'bg-sky-50', 'text-sky-800');
+        }
+        els.toastBanner.classList.remove('hidden');
+      }
+
+      function parseNumber(value) {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+        const cleaned = String(value || '').replace(/,/g, '').trim();
+        if (!cleaned) return NaN;
+        const num = Number(cleaned);
+        return Number.isFinite(num) ? num : NaN;
+      }
+
+      function formatInteger(value) {
+        return Math.round(Number(value) || 0).toLocaleString('zh-Hant');
+      }
+
+      function parseOrderIds(text) {
+        const tokens = String(text || '')
+          .split(/[\r\n,\t]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        // 若首筆為常見訂單編號標題則略過
+        const filtered = tokens.filter((token, idx) => {
+          if (idx === 0 && /^(訂單編號|單號|order_?id|order)$/i.test(token)) {
+            return false;
+          }
+          return true;
+        });
+
+        const uniqueSet = new Set(filtered.map((token) => token.toLowerCase()));
+        return {
+          rawCount: filtered.length,
+          uniqueCount: uniqueSet.size
+        };
+      }
+
+      function parseRows(text) {
+        const lines = String(text || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+
+        const parsed = [];
+        let skippedCount = 0;
+
+        lines.forEach((line, index) => {
+          const cols = line.includes('\t') ? line.split('\t') : line.split(',');
+          const sku = String(cols[0] || '').trim();
+          const qty = parseNumber(cols[1]);
+          const netSales = parseNumber(cols[2]);
+
+          // 自動略過常見標題列
+          if (index === 0 && (Number.isNaN(qty) || Number.isNaN(netSales))) {
+            return;
+          }
+
+          if (!sku || Number.isNaN(qty) || Number.isNaN(netSales)) {
+            skippedCount += 1;
+            return;
+          }
+
+          parsed.push({ sku, qty, netSales });
+        });
+
+        return { parsed, skippedCount };
+      }
+
+      function updateModeUI() {
+        const isOrder = state.mode === 'order';
+
+        if (els.modeSwitcher) {
+          els.modeSwitcher.setAttribute('data-active-mode', state.mode);
+        }
+
+        els.modeBtns.forEach((btn) => {
+          const active = btn.getAttribute('data-mode') === state.mode;
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+
+        els.summaryRatioSection.classList.toggle('hidden', isOrder);
+        els.summaryRatioSection.classList.toggle('grid', !isOrder);
+        els.summaryOrderSection.classList.toggle('hidden', !isOrder);
+        els.summaryOrderSection.classList.toggle('grid', isOrder);
+        els.ratioSettingsCard.classList.toggle('hidden', isOrder);
+        els.orderSettingsCard.classList.toggle('hidden', !isOrder);
+        els.preDiscountToggleWrap.classList.toggle('hidden', isOrder);
+
+        if (isOrder) {
+          els.headerSubtitle.textContent = '貼上訂單編號自動去重、乘上單筆折扣金額，並按占比分攤至各品號（四捨五入至整數元）。';
+          els.formulaBadge.innerHTML = '公式：<span class="font-semibold text-slate-900">不重複訂單數 × 折扣金額 → 分攤</span>';
+        } else {
+          els.headerSubtitle.textContent = '貼上銷售明細後自動計算還原折前與後扣金額（四捨五入至整數元），支援一鍵複製回試算表。';
+          els.formulaBadge.innerHTML = '公式：<span class="font-semibold text-slate-900">(還原金額 ÷ r) × (1 - r)</span>';
+        }
+      }
+
+      function updateRatePreview() {
+        const rate = state.globalRate;
+        if (rate === null || rate === undefined || Number.isNaN(rate)) {
+          els.rateFormulaPreview.textContent = '尚未輸入折扣率（例如 0.95）';
+          els.rateFormulaPreview.className = 'mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600';
+          return false;
+        }
+        const valid = rate > 0 && rate < 1;
+        if (!valid) {
+          els.rateFormulaPreview.textContent = '折扣率必須大於 0 且小於 1（例如 0.95）。';
+          els.rateFormulaPreview.className = 'mt-3 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700';
+          return false;
+        }
+        const rebateFactor = Number((1 - rate).toFixed(6));
+        els.rateFormulaPreview.textContent = `還原分母：${rate}｜後扣倍率：${rebateFactor}`;
+        els.rateFormulaPreview.className = 'mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600';
+        return true;
+      }
+
+      // 最大餘額法（Largest Remainder Method）分攤整數，確保各品號合計精準等於總折扣
+      function allocateDiscountByWeight(rows, totalDiscount, basis) {
+        if (!rows.length) return [];
+
+        const weights = rows.map((row) => {
+          const w = basis === 'qty' ? row.qty : row.netSales;
+          return Number.isFinite(w) && w > 0 ? w : 0;
+        });
+
+        const weightSum = weights.reduce((acc, w) => acc + w, 0);
+        const roundedTotal = Math.round(totalDiscount);
+
+        if (weightSum <= 0) {
+          // 若權重皆為 0，平均分攤
+          const base = Math.floor(roundedTotal / rows.length);
+          let remainder = roundedTotal - base * rows.length;
+          return rows.map((row) => {
+            const extra = remainder > 0 ? 1 : 0;
+            if (remainder > 0) remainder -= 1;
+            return { ...row, shareRatio: 1 / rows.length, allocated: base + extra };
+          });
+        }
+
+        const rawItems = rows.map((row, idx) => {
+          const shareRatio = weights[idx] / weightSum;
+          const exact = roundedTotal * shareRatio;
+          const floorVal = Math.floor(exact);
+          return {
+            row,
+            shareRatio,
+            floorVal,
+            remainder: exact - floorVal,
+            idx
+          };
+        });
+
+        let diff = roundedTotal - rawItems.reduce((acc, item) => acc + item.floorVal, 0);
+        const orderByRemainder = [...rawItems].sort((a, b) => b.remainder - a.remainder || a.idx - b.idx);
+
+        for (let i = 0; i < diff; i += 1) {
+          orderByRemainder[i % orderByRemainder.length].floorVal += 1;
+        }
+
+        return rawItems.map((item) => ({
+          ...item.row,
+          shareRatio: item.shareRatio,
+          allocated: item.floorVal
+        }));
+      }
+
+      function recalculate() {
+        updateModeUI();
+
+        const { parsed, skippedCount } = parseRows(els.rawInput.value);
+        const totals = { qty: 0, netSales: 0, rebate: 0, preDiscount: 0, allocated: 0 };
+
+        if (state.mode === 'ratio') {
+          const rawRate = els.globalRateInput.value.trim();
+          const rate = rawRate === '' ? NaN : Number(rawRate);
+          state.globalRate = rate;
+          const validRate = updateRatePreview();
+          const computed = [];
+
+          if (validRate) {
+            parsed.forEach((row) => {
+              const preDiscount = row.netSales / rate;
+              // 四捨五入至整數元
+              const rebate = Math.round(preDiscount * (1 - rate));
+
+              computed.push({
+                sku: row.sku,
+                qty: row.qty,
+                netSales: row.netSales,
+                preDiscount,
+                rebate
+              });
+
+              totals.qty += row.qty;
+              totals.netSales += row.netSales;
+              totals.rebate += rebate;
+              totals.preDiscount += preDiscount;
+            });
+          }
+
+          state.rows = computed;
+          state.totals = totals;
+          renderSummary();
+          renderRatioTable(rawRate === '', validRate, skippedCount);
+        } else {
+          const orderStats = parseOrderIds(els.orderIdsInput.value);
+          const rawDiscount = els.orderDiscountInput.value.trim();
+          const unitDiscount = rawDiscount === '' ? null : Number(rawDiscount);
+          const validDiscount = unitDiscount !== null && Number.isFinite(unitDiscount) && unitDiscount >= 0;
+
+          state.orderUnitDiscount = validDiscount ? unitDiscount : 0;
+          const totalDiscount = validDiscount ? orderStats.uniqueCount * unitDiscount : 0;
+          state.orderStats = {
+            rawCount: orderStats.rawCount,
+            uniqueCount: orderStats.uniqueCount,
+            totalDiscount
+          };
+
+          if (els.orderCalcPreview) {
+            if (!validDiscount && orderStats.uniqueCount === 0) {
+              els.orderCalcPreview.textContent = '尚未輸入單筆折扣金額或訂單編號';
+            } else {
+              els.orderCalcPreview.textContent = `原始 ${orderStats.rawCount} 筆 → 不重複 ${orderStats.uniqueCount} 筆 × ${formatInteger(state.orderUnitDiscount)} 元 = 總折扣 ${formatInteger(totalDiscount)} 元`;
+            }
+          }
+
+          if (validDiscount && parsed.length > 0) {
+            const allocatedRows = allocateDiscountByWeight(parsed, totalDiscount, state.allocationBasis);
+            allocatedRows.forEach((row) => {
+              totals.qty += row.qty;
+              totals.netSales += row.netSales;
+              totals.allocated += row.allocated;
+            });
+            state.rows = allocatedRows;
+          } else {
+            parsed.forEach((row) => {
+              totals.qty += row.qty;
+              totals.netSales += row.netSales;
+            });
+            state.rows = [];
+          }
+
+          state.totals = totals;
+          renderOrderSummary();
+          renderOrderTable(rawDiscount === '', validDiscount, skippedCount);
+        }
+      }
+
+      function renderSummary() {
+        if (els.summaryCount) els.summaryCount.textContent = formatInteger(state.rows.length);
+        if (els.summaryQty) els.summaryQty.textContent = formatInteger(state.totals.qty);
+        if (els.summaryNetSales) els.summaryNetSales.textContent = formatInteger(state.totals.netSales);
+        if (els.summaryRebate) els.summaryRebate.textContent = formatInteger(state.totals.rebate);
+      }
+
+      function renderOrderSummary() {
+        if (els.orderUniqueCount) els.orderUniqueCount.textContent = formatInteger(state.orderStats.uniqueCount);
+        if (els.orderUnitDiscountDisplay) els.orderUnitDiscountDisplay.textContent = formatInteger(state.orderUnitDiscount);
+        if (els.orderTotalDiscountDisplay) els.orderTotalDiscountDisplay.textContent = formatInteger(state.orderStats.totalDiscount);
+        if (els.orderSkuCountDisplay) els.orderSkuCountDisplay.textContent = formatInteger(state.rows.length);
+      }
+
+      function renderRatioTable(isRateEmpty, validRate, skippedCount) {
+        const headCols = [
+          '<th class="px-4 py-3 text-left">品號</th>',
+          '<th class="px-4 py-3 text-left">品名</th>',
+          '<th class="px-4 py-3 text-right">銷售數</th>',
+          '<th class="px-4 py-3 text-right">還原金額</th>',
+          '<th class="px-4 py-3 text-right">後扣金額</th>'
+        ];
+        if (state.showPreDiscount) {
+          headCols.push('<th class="px-4 py-3 text-right">還原折前(參考)</th>');
+        }
+        els.tableHeadRow.innerHTML = headCols.join('');
+
+        if (!validRate) {
+          const span = state.showPreDiscount ? 6 : 5;
+          const msg = isRateEmpty ? '尚未輸入折扣率，請先填寫或點選快速折扣。' : '請輸入有效的折扣率（0 ～ 1 之間）。';
+          const cls = isRateEmpty ? 'text-slate-400' : 'text-rose-600';
+          els.resultTableBody.innerHTML = `<tr><td colspan="${span}" class="px-4 py-10 text-center text-sm ${cls}">${msg}</td></tr>`;
+          els.statusHint.textContent = isRateEmpty ? '等待輸入折扣率…' : '折扣率無效';
+          return;
+        }
+
+        if (!state.rows.length) {
+          const span = state.showPreDiscount ? 6 : 5;
+          els.resultTableBody.innerHTML = `<tr><td colspan="${span}" class="px-4 py-10 text-center text-sm text-slate-400">尚未輸入資料，請在左側貼上銷售明細。</td></tr>`;
+          els.statusHint.textContent = skippedCount ? `已略過 ${skippedCount} 列無效資料` : '等待貼上資料…';
+          return;
+        }
+
+        els.resultTableBody.innerHTML = state.rows
+          .map((row) => {
+            const preCell = state.showPreDiscount
+              ? `<td class="px-4 py-3 text-right tabular-nums text-slate-500">${row.preDiscount.toFixed(2)}</td>`
+              : '';
+            return `
+              <tr class="hover:bg-slate-50/70">
+                <td class="px-4 py-3 font-mono text-xs text-slate-900">${escapeHtml(row.sku)}</td>
+                <td class="px-4 py-3 text-slate-400"></td>
+                <td class="px-4 py-3 text-right tabular-nums text-slate-700">${formatInteger(row.qty)}</td>
+                <td class="px-4 py-3 text-right tabular-nums text-slate-700">${formatInteger(row.netSales)}</td>
+                <td class="px-4 py-3 text-right font-semibold tabular-nums text-indigo-600">${formatInteger(row.rebate)}</td>
+                ${preCell}
+              </tr>
+            `;
+          })
+          .join('');
+
+        els.statusHint.textContent = skippedCount
+          ? `已計算 ${state.rows.length} 筆（略過 ${skippedCount} 列無效資料）`
+          : `已計算 ${state.rows.length} 筆`;
+      }
+
+      function renderOrderTable(isDiscountEmpty, validDiscount, skippedCount) {
+        els.tableHeadRow.innerHTML = [
+          '<th class="px-4 py-3 text-left">品號</th>',
+          '<th class="px-4 py-3 text-left">品名</th>',
+          '<th class="px-4 py-3 text-right">銷售數</th>',
+          '<th class="px-4 py-3 text-right">還原金額</th>',
+          '<th class="px-4 py-3 text-right">分攤折扣金額</th>'
+        ].join('');
+
+        if (!validDiscount) {
+          const msg = isDiscountEmpty ? '尚未輸入單筆折扣金額，請先填寫或點選快速選擇。' : '請輸入有效的單筆折扣金額。';
+          const cls = isDiscountEmpty ? 'text-slate-400' : 'text-rose-600';
+          els.resultTableBody.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-sm ${cls}">${msg}</td></tr>`;
+          els.statusHint.textContent = isDiscountEmpty ? '等待輸入單筆折扣金額…' : '折扣金額無效';
+          return;
+        }
+
+        if (!state.rows.length) {
+          els.resultTableBody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-sm text-slate-400">尚未輸入明細資料，請在左側貼上銷售明細。</td></tr>';
+          els.statusHint.textContent = skippedCount ? `已略過 ${skippedCount} 列無效資料` : '等待貼上明細…';
+          return;
+        }
+
+        els.resultTableBody.innerHTML = state.rows
+          .map((row) => `
+            <tr class="hover:bg-slate-50/70">
+              <td class="px-4 py-3 font-mono text-xs text-slate-900">${escapeHtml(row.sku)}</td>
+              <td class="px-4 py-3 text-slate-400"></td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-700">${formatInteger(row.qty)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-700">${formatInteger(row.netSales)}</td>
+              <td class="px-4 py-3 text-right font-semibold tabular-nums text-indigo-600">${formatInteger(row.allocated)}</td>
+            </tr>
+          `)
+          .join('');
+
+        els.statusHint.textContent = `不重複訂單 ${state.orderStats.uniqueCount} 筆，總折扣 ${formatInteger(state.orderStats.totalDiscount)} 元，已分攤 ${state.rows.length} 個品號`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function copyTsvToClipboard() {
+        if (!state.rows.length) {
+          showToast('目前沒有可複製的計算結果。', 'error');
+          return;
+        }
+
+        const lines = [];
+
+        if (state.mode === 'ratio') {
+          state.rows.forEach((row) => {
+            const cols = [row.sku, '', row.qty, row.netSales, row.rebate];
+            if (state.showPreDiscount) cols.push(row.preDiscount.toFixed(2));
+            lines.push(cols.join('\t'));
+          });
+        } else {
+          state.rows.forEach((row) => {
+            lines.push([row.sku, '', row.qty, row.netSales, row.allocated].join('\t'));
+          });
+        }
+
+        const tsv = lines.join('\n');
+
+        const textarea = document.createElement('textarea');
+        textarea.value = tsv;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+
+        let copied = false;
+        try {
+          copied = document.execCommand('copy');
+        } catch (err) {
+          copied = false;
+        }
+        document.body.removeChild(textarea);
+
+        if (copied) {
+          showToast('已複製結果（不含合計列），可直接貼回 Excel。', 'success');
+        } else {
+          showToast('複製失敗，請手動選取表格內容。', 'error');
+        }
+      }
+
+      els.modeBtns.forEach((btn) => {
+        btn.addEventListener('click', function () {
+          // 切換模式時自動清空所有欄位，確保兩種功能完全獨立、不互相帶入
+          const clickedMode = btn.getAttribute('data-mode') === 'order' ? 'order' : 'ratio';
+          const nextMode = clickedMode === state.mode
+            ? (state.mode === 'ratio' ? 'order' : 'ratio')
+            : clickedMode;
+          resetAllInputs();
+          state.mode = nextMode;
+          recalculate();
+        });
+      });
+
+      els.globalRateInput.addEventListener('input', recalculate);
+      els.orderDiscountInput.addEventListener('input', recalculate);
+      els.orderIdsInput.addEventListener('input', recalculate);
+      els.rawInput.addEventListener('input', recalculate);
+      els.togglePreDiscount.addEventListener('change', function (e) {
+        state.showPreDiscount = Boolean(e.target.checked);
+        recalculate();
+      });
+      els.btnCopyTsv.addEventListener('click', copyTsvToClipboard);
+      els.btnClearInput.addEventListener('click', function () {
+        els.rawInput.value = '';
+        recalculate();
+      });
+      els.btnClearDetailInput.addEventListener('click', function () {
+        els.rawInput.value = '';
+        recalculate();
+      });
+      els.btnClearOrderInput.addEventListener('click', function () {
+        els.orderIdsInput.value = '';
+        recalculate();
+      });
+      els.btnCloseToast.addEventListener('click', function () {
+        els.toastBanner.classList.add('hidden');
+      });
+
+      document.querySelectorAll('.preset-rate').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const rate = btn.getAttribute('data-rate');
+          els.globalRateInput.value = rate;
+          recalculate();
+        });
+      });
+
+      document.querySelectorAll('.preset-discount').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const amount = btn.getAttribute('data-discount');
+          els.orderDiscountInput.value = amount;
+          recalculate();
+        });
+      });
+
+      function resetAllInputs() {
+        state.mode = 'ratio';
+        state.globalRate = null;
+        state.orderUnitDiscount = null;
+        state.showPreDiscount = false;
+        els.globalRateInput.value = '';
+        els.orderDiscountInput.value = '';
+        els.orderIdsInput.value = '';
+        els.rawInput.value = '';
+        els.togglePreDiscount.checked = false;
+      }
+
+      resetAllInputs();
+      recalculate();
+      window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+          resetAllInputs();
+          recalculate();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
